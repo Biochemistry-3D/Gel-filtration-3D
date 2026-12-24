@@ -1,0 +1,1554 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>实验16：凝胶过滤层析 3D 虚拟仿真（直接拖拽实操版）</title>
+<style>
+  :root {
+    --panel: rgba(15, 22, 32, 0.86);
+    --panel-strong: rgba(18, 26, 38, 0.96);
+    --line: rgba(148, 179, 212, 0.22);
+    --text: #eaf2fa;
+    --muted: #98aec4;
+    --primary: #3b93ff;
+    --ok: #2bd398;
+    --warn: #f59e0b;
+    --danger: #f05252;
+    --shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: #0e1319; color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    user-select: none; touch-action: none;
+  }
+  #canvas-wrap { position: fixed; inset: 0; z-index: 1; }
+  #vignette {
+    position: fixed; inset: 0; z-index: 2; pointer-events: none;
+    background: radial-gradient(ellipse 80% 72% at 50% 48%, rgba(0,0,0,0) 52%, rgba(0,0,0,0.34) 100%);
+  }
+
+  /* Top Bar */
+  .topbar {
+    position: fixed; top: 10px; left: 10px; right: 10px; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    pointer-events: none;
+  }
+  .bar-group {
+    display: flex; align-items: center; gap: 6px; pointer-events: auto;
+    background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--line); border-radius: 12px; padding: 5px 10px;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+  }
+  .brand { font-size: 13.5px; font-weight: 700; white-space: nowrap; display: flex; align-items: center; gap: 7px; }
+  .brand-dot { width: 9px; height: 9px; border-radius: 50%; background: linear-gradient(135deg, #2d7cff, #e03a48, #f5a623); }
+  .brand small { color: var(--muted); font-weight: 400; font-size: 11px; margin-left: 4px; }
+  .btn {
+    border: 1px solid var(--line); background: rgba(255,255,255,0.06); color: var(--text);
+    font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 8px;
+    cursor: pointer; white-space: nowrap; transition: all 0.15s ease;
+  }
+  .btn:hover:not(:disabled) { background: rgba(59, 147, 255, 0.24); border-color: rgba(59, 147, 255, 0.55); }
+  .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  .btn.on { background: rgba(59, 147, 255, 0.32); border-color: var(--primary); color: #fff; }
+  .btn.ok { background: rgba(43, 211, 152, 0.2); border-color: var(--ok); color: #8af5cd; }
+  .btn.danger { background: rgba(240, 82, 82, 0.2); border-color: var(--danger); color: #ffc2c2; }
+
+  /* Right Step Panel */
+  .side-panel {
+    position: fixed; top: 58px; right: 12px; bottom: 56px; width: 344px; z-index: 20;
+    display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+  }
+  .card {
+    background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
+    pointer-events: auto;
+  }
+  #step-card { padding: 12px 14px; }
+  .step-meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .step-no { font-size: 11px; font-weight: 700; color: var(--primary); letter-spacing: 0.8px; }
+  .step-title { margin: 0 0 6px; font-size: 15px; font-weight: 700; line-height: 1.35; }
+  .step-desc { margin: 0; font-size: 12px; line-height: 1.65; color: #c8d7e6; }
+  .step-tip {
+    margin-top: 8px; padding: 7px 10px; border-radius: 8px; font-size: 11.5px; line-height: 1.5;
+    background: rgba(59, 147, 255, 0.12); border-left: 3px solid var(--primary); color: #d6e8fb;
+  }
+  .step-action-row {
+    margin-top: 9px; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .step-hint-badge {
+    flex: 1; font-size: 11.5px; font-weight: 700; color: var(--warn);
+    background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.32);
+    border-radius: 8px; padding: 5px 8px; line-height: 1.35;
+  }
+
+  /* Live Progress Bar inside step card */
+  .prog-wrap { margin-top: 8px; display: none; flex-direction: column; gap: 4px; }
+  .prog-wrap.show { display: flex; }
+  .prog-track { width: 100%; height: 9px; background: rgba(255,255,255,0.1); border-radius: 999px; overflow: hidden; position: relative; }
+  .prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #3b93ff, #2bd398); border-radius: 999px; transition: width 0.08s linear; }
+  .prog-zone { position: absolute; top: 0; bottom: 0; background: rgba(43, 211, 152, 0.3); border-left: 2px solid #2bd398; border-right: 2px solid #2bd398; }
+  .prog-text { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+
+  .extra-controls { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .extra-controls .btn { flex: 1; text-align: center; }
+
+  /* Scrollable Clickable Step List (supports direct jump!) */
+  #step-list-card { flex: 1; overflow-y: auto; padding: 8px; touch-action: pan-y; min-height: 80px; }
+  #step-list-card::-webkit-scrollbar { width: 5px; }
+  #step-list-card::-webkit-scrollbar-thumb { background: rgba(148,179,212,0.3); border-radius: 3px; }
+  .sitem {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;
+    font-size: 12px; color: var(--muted); cursor: pointer; border: 1px solid transparent;
+    transition: background 0.12s ease;
+  }
+  .sitem:hover { background: rgba(255,255,255,0.06); color: #fff; }
+  .sitem .idx {
+    flex: 0 0 20px; height: 20px; line-height: 18px; text-align: center; border-radius: 6px;
+    font-size: 10.5px; border: 1px solid var(--line); background: rgba(255,255,255,0.05);
+  }
+  .sitem.done { color: #7ce8c0; }
+  .sitem.done .idx { background: rgba(43, 211, 152, 0.18); border-color: var(--ok); color: var(--ok); }
+  .sitem.cur { color: #fff; background: rgba(59, 147, 255, 0.18); border-color: rgba(59, 147, 255, 0.5); font-weight: 600; }
+  .sitem.cur .idx { background: var(--primary); border-color: var(--primary); color: #051324; font-weight: 800; }
+
+  /* Live 2D Curve Mini Card */
+  #curve-card { padding: 8px 10px; display: none; }
+  #curve-card.show { display: block; }
+  #curve-canvas { width: 100%; height: 108px; display: block; background: rgba(6,10,16,0.7); border-radius: 6px; cursor: pointer; }
+  .tube-strip { display: grid; grid-template-columns: repeat(15, 1fr); gap: 2px; margin-top: 5px; }
+  .tube-mini { height: 11px; border-radius: 2px 2px 4px 4px; background: rgba(255,255,255,0.1); cursor: pointer; border: 1px solid rgba(255,255,255,0.15); }
+  .tube-mini.sel { transform: scale(1.28); border-color: #fff; }
+  .curve-meta { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); margin-top: 4px; }
+
+  /* Bottom Status Bar */
+  .statusbar {
+    position: fixed; left: 12px; right: 12px; bottom: 10px; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    pointer-events: none;
+  }
+  .status-pill {
+    pointer-events: auto; display: flex; align-items: center; gap: 10px;
+    background: var(--panel); backdrop-filter: blur(12px); border: 1px solid var(--line);
+    border-radius: 10px; padding: 5px 10px; font-size: 11.5px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.3);
+  }
+  .stat { display: flex; flex-direction: column; align-items: center; min-width: 56px; }
+  .stat .k { font-size: 9.5px; color: var(--muted); }
+  .stat .v { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  /* Toast */
+  #toast {
+    position: fixed; left: 50%; top: 58px; transform: translateX(-50%) translateY(-10px); z-index: 35;
+    padding: 8px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+    background: rgba(14, 21, 31, 0.94); border: 1px solid var(--line); color: #eef5fc;
+    opacity: 0; pointer-events: none; transition: all 0.2s ease; max-width: 90vw; text-align: center;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast.ok { border-color: var(--ok); color: #9cf5d3; }
+  #toast.bad { border-color: var(--danger); color: #ffc5c5; }
+
+  /* Error Modal */
+  .modal-bg {
+    display: none; position: fixed; inset: 0; z-index: 45;
+    background: rgba(4, 8, 14, 0.62); backdrop-filter: blur(3px);
+    align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-bg.show { display: flex; }
+  .modal {
+    width: 100%; max-width: 430px; background: var(--panel-strong);
+    border: 2px solid var(--danger); border-radius: 16px; padding: 18px 20px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+  }
+  .modal h3 { margin: 0 0 8px; color: var(--danger); font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .modal p { margin: 0 0 10px; font-size: 13px; line-height: 1.6; color: #d6e2ef; }
+  .modal .tip {
+    background: rgba(59,147,255,0.12); border-left: 3px solid var(--primary);
+    padding: 8px 10px; border-radius: 6px; font-size: 12px; color: #cfe4fa; margin-bottom: 14px;
+  }
+  .modal .rollback {
+    width: 100%; border: none; background: var(--danger); color: #fff; font-size: 14px; font-weight: 700;
+    padding: 10px 14px; border-radius: 10px; cursor: pointer;
+  }
+
+  /* Responsive */
+  @media (max-width: 900px) {
+    .brand small, #view-label { display: none; }
+    .side-panel {
+      top: auto; left: 8px; right: 8px; bottom: 52px; width: auto; height: 42vh; max-height: 330px;
+    }
+    #step-list-card { display: none; }
+    .statusbar { bottom: 6px; left: 8px; right: 8px; }
+    .cam-group { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div id="canvas-wrap"></div>
+<div id="vignette"></div>
+
+<!-- Top Bar -->
+<div class="topbar">
+  <div class="bar-group">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      实验16 · 凝胶过滤层析
+      <small>Sephadex G-50 · 两端旋盖柱 · 0.3 mL/min</small>
+    </div>
+  </div>
+  <div class="bar-group cam-group">
+    <span id="view-label" style="font-size:11px;color:var(--muted);">视角</span>
+    <button class="btn on" data-cam="overview">全景</button>
+    <button class="btn" data-cam="beaker">溶胀区</button>
+    <button class="btn" data-cam="column">层析柱</button>
+    <button class="btn" data-cam="collector">收集器</button>
+  </div>
+  <div class="bar-group">
+    <button class="btn" id="btn-prev" title="上一步">← 上一步</button>
+    <button class="btn" id="btn-next" title="跳过并查看下一步">下一步 →</button>
+    <button class="btn" id="btn-reset" title="重置实验">↻</button>
+    <button class="btn" id="btn-mute" title="开关音效">🔊</button>
+  </div>
+</div>
+
+<!-- Right Interactive Panel -->
+<aside class="side-panel">
+  <div class="card" id="step-card">
+    <div class="step-meta">
+      <span class="step-no" id="step-no">STEP 1 / 12</span>
+      <span style="font-size:10.5px;color:var(--muted);" id="err-badge">纠错 0 次</span>
+    </div>
+    <h2 class="step-title" id="step-title">准备</h2>
+    <p class="step-desc" id="step-desc"></p>
+    <div class="step-tip" id="step-tip"></div>
+
+    <div class="prog-wrap" id="prog-wrap">
+      <div class="prog-track">
+        <div class="prog-zone" id="prog-zone" style="display:none;"></div>
+        <div class="prog-fill" id="prog-fill"></div>
+      </div>
+      <div class="prog-text">
+        <span id="prog-left">0%</span>
+        <span id="prog-right"></span>
+      </div>
+    </div>
+
+    <div class="step-action-row">
+      <div class="step-hint-badge" id="step-hint">可直接拖动 3D 器皿操作</div>
+    </div>
+    <div class="extra-controls" id="extra-controls"></div>
+  </div>
+
+  <!-- Live 2D Curve -->
+  <div class="card" id="curve-card">
+    <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:4px;">
+      <span>2D 洗脱曲线联动</span>
+      <span style="color:var(--muted);font-weight:400;">
+        <b style="color:#3b82f6">●</b>蓝葡聚糖
+        <b style="color:#ef4444">●</b>细胞色素C
+        <b style="color:#f59e0b">●</b>重铬酸钾
+      </span>
+    </div>
+    <canvas id="curve-canvas" width="600" height="200"></canvas>
+    <div class="tube-strip" id="tube-strip"></div>
+    <div class="curve-meta">
+      <span id="tube-info">点击3D试管或曲线查看成分</span>
+      <span id="curve-vol">0.0 mL</span>
+    </div>
+  </div>
+
+  <!-- Clickable step list for quick jumping -->
+  <div class="card" id="step-list-card"></div>
+</aside>
+
+<!-- Bottom Status Bar -->
+<div class="statusbar">
+  <div class="status-pill">
+    <div class="stat"><span class="k">柱床高度</span><span class="v" id="st-bed">0.0 cm</span></div>
+    <div class="stat"><span class="k">流速</span><span class="v" id="st-rate">0.30</span></div>
+    <div class="stat"><span class="k">累计洗脱</span><span class="v" id="st-vol">0.0 mL</span></div>
+    <div class="stat"><span class="k">当前管号</span><span class="v" id="st-tube">—</span></div>
+  </div>
+  <div class="status-pill" style="font-size:11px;color:var(--muted);">
+    拖动 3D 器材进行实操 · 右侧列表可自由跳步
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- Error Modal -->
+<div class="modal-bg" id="error-modal">
+  <div class="modal">
+    <h3><span>⚠</span> <span id="err-title">操作错误</span></h3>
+    <p id="err-body"></p>
+    <div class="tip" id="err-tip"></div>
+    <button class="rollback" id="btn-rollback">↩ 退回前一步重来</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function() {
+  "use strict";
+  if (typeof THREE === "undefined") return;
+
+  // ==================== AUDIO ====================
+  const AudioFX = {
+    ctx: null, muted: false,
+    ensure() {
+      if (this.muted) return null;
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+      return this.ctx;
+    },
+    tone(freq, dur, type = "sine", vol = 0.045, slide = 0) {
+      const c = this.ensure(); if (!c) return;
+      const now = c.currentTime, o = c.createOscillator(), g = c.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, now);
+      if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), now + dur);
+      g.gain.setValueAtTime(0.0001, now); g.gain.linearRampToValueAtTime(vol, now + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      o.connect(g); g.connect(c.destination); o.start(now); o.stop(now + dur + 0.02);
+    },
+    click() { this.tone(520, 0.05, "triangle", 0.03, -100); },
+    drop() { this.tone(660 + Math.random() * 140, 0.07, "sine", 0.025, 220); },
+    ok() {
+      this.tone(523, 0.1, "sine", 0.045);
+      setTimeout(() => this.tone(659, 0.11, "sine", 0.045), 80);
+      setTimeout(() => this.tone(784, 0.16, "sine", 0.045), 160);
+    },
+    err() {
+      this.tone(210, 0.18, "sawtooth", 0.05, -50);
+      setTimeout(() => this.tone(155, 0.24, "sawtooth", 0.05, -35), 140);
+    }
+  };
+
+  // ==================== CONSTANTS & MATH ====================
+  const NUM_TUBES = 30;
+  function gauss(v, mu, s) { const d = (v - mu) / s; return Math.exp(-0.5 * d * d); }
+  function compAt(vol, broad = 1.0) {
+    return {
+      b: gauss(vol, 7.5, 1.35 * broad),
+      r: gauss(vol, 15.0, 1.65 * broad),
+      y: gauss(vol, 23.5, 1.75 * broad)
+    };
+  }
+  function compRGB(b, r, y) {
+    let cr = 236, cg = 244, cb = 252;
+    const tb = Math.min(1, b * 1.15), tr = Math.min(1, r * 1.15), ty = Math.min(1, y * 1.1);
+    cr = cr * (1 - tb) + 30 * tb; cg = cg * (1 - tb) + 94 * tb; cb = cb * (1 - tb) + 255 * tb;
+    cr = cr * (1 - tr) + 214 * tr; cg = cg * (1 - tr) + 40 * tr; cb = cb * (1 - tr) + 40 * tr;
+    cr = cr * (1 - ty) + 245 * ty; cg = cg * (1 - ty) + 158 * ty; cb = cb * (1 - ty) + 11 * ty;
+    return [Math.round(cr), Math.round(cg), Math.round(cb)];
+  }
+  const rgbCss = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+  // ==================== THREE.JS SCENE & REALISTIC ENV ====================
+  const wrap = document.getElementById("canvas-wrap");
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x111720);
+  scene.fog = new THREE.Fog(0x111720, 42, 95);
+
+  const camera = new THREE.PerspectiveCamera(39, window.innerWidth / window.innerHeight, 0.2, 220);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  wrap.appendChild(renderer.domElement);
+
+  // Studio-Lab Environment Map via PMREMGenerator for crisp glass reflections
+  (function buildEnv() {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const es = new THREE.Scene();
+    const sky = new THREE.Mesh(
+      new THREE.SphereGeometry(80, 24, 16),
+      new THREE.MeshBasicMaterial({ color: 0xbacbe0, side: THREE.BackSide })
+    );
+    es.add(sky);
+    const panels = [
+      { pos: [0, 38, 0], rot: [Math.PI / 2, 0, 0], s: [50, 50], c: 0xffffff },
+      { pos: [-35, 16, 20], rot: [0, Math.PI / 3, 0], s: [32, 20], c: 0xf4f9ff },
+      { pos: [35, 14, -18], rot: [0, -Math.PI / 2.6, 0], s: [28, 22], c: 0xcbe2ff }
+    ];
+    panels.forEach((p) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(p.s[0], p.s[1]), new THREE.MeshBasicMaterial({ color: p.c, side: THREE.DoubleSide }));
+      m.position.set(...p.pos); m.rotation.set(...p.rot); es.add(m);
+    });
+    scene.environment = pmrem.fromScene(es, 0.04).texture;
+    pmrem.dispose();
+  })();
+
+  // Lighting
+  scene.add(new THREE.HemisphereLight(0xdceaff, 0x262c34, 0.65));
+  const keyLight = new THREE.DirectionalLight(0xfff5e8, 1.85);
+  keyLight.position.set(-10, 18, 13);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.camera.left = -16; keyLight.shadow.camera.right = 16;
+  keyLight.shadow.camera.top = 14; keyLight.shadow.camera.bottom = -10;
+  keyLight.shadow.bias = -0.0005;
+  scene.add(keyLight);
+
+  const fillLight = new THREE.DirectionalLight(0xc2dcff, 0.65);
+  fillLight.position.set(14, 10, 8);
+  scene.add(fillLight);
+
+  const rimLight = new THREE.DirectionalLight(0xffffff, 0.72);
+  rimLight.position.set(0, 8, -16);
+  scene.add(rimLight);
+
+  // Procedural textures
+  function makeBenchTex() {
+    const c = document.createElement("canvas"); c.width = 512; c.height = 512;
+    const x = c.getContext("2d");
+    x.fillStyle = "#22272e"; x.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 9000; i++) {
+      const v = 24 + Math.floor(Math.random() * 44);
+      x.fillStyle = `rgba(${v+12},${v+16},${v+22},0.3)`;
+      x.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 2);
+    return t;
+  }
+  function makeTileTex() {
+    const c = document.createElement("canvas"); c.width = 512; c.height = 512;
+    const x = c.getContext("2d");
+    x.fillStyle = "#cfd8e2"; x.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+      const v = 198 + Math.floor(Math.random() * 14);
+      x.fillStyle = `rgb(${v},${v+4},${v+9})`;
+      x.fillRect(i * 64 + 2, j * 64 + 2, 60, 60);
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 2);
+    return t;
+  }
+  function makeShadowTex() {
+    const c = document.createElement("canvas"); c.width = 128; c.height = 128;
+    const x = c.getContext("2d");
+    const g = x.createRadialGradient(64, 64, 4, 64, 64, 62);
+    g.addColorStop(0, "rgba(0,0,0,0.52)"); g.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  }
+  function makeLabelTex(title, sub, color) {
+    const c = document.createElement("canvas"); c.width = 256; c.height = 128;
+    const x = c.getContext("2d");
+    x.fillStyle = "#f7f5ee"; x.fillRect(0, 0, 256, 128);
+    x.fillStyle = color; x.fillRect(0, 0, 256, 20);
+    x.strokeStyle = "#cbc5b5"; x.lineWidth = 4; x.strokeRect(2, 2, 252, 124);
+    x.fillStyle = "#182330"; x.font = "bold 28px sans-serif"; x.textAlign = "center"; x.fillText(title, 128, 66);
+    x.fillStyle = "#4d5e70"; x.font = "20px sans-serif"; x.fillText(sub, 128, 98);
+    return new THREE.CanvasTexture(c);
+  }
+
+  const shadowTex = makeShadowTex();
+  function addContactShadow(x, z, r) {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(r * 2, r * 2),
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.72 })
+    );
+    m.rotation.x = -Math.PI / 2; m.position.set(x, 0.015, z); scene.add(m);
+  }
+
+  // Materials
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff, transparent: true, opacity: 0.22, roughness: 0.04,
+    metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 2.2,
+    depthWrite: false, side: THREE.DoubleSide
+  });
+  const glassRimMat = new THREE.MeshStandardMaterial({ color: 0xd4e6f7, transparent: true, opacity: 0.65, roughness: 0.14 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0xb6c1cc, roughness: 0.26, metalness: 0.9, envMapIntensity: 1.2 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.45, metalness: 0.4 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xeef2f6, roughness: 0.38, metalness: 0.06 });
+  const capBlueMat = new THREE.MeshStandardMaterial({ color: 0x1659c4, roughness: 0.3, metalness: 0.1 });
+  const oRingMat = new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.88 });
+  const waterMat = new THREE.MeshPhysicalMaterial({
+    color: 0x8cd2ff, transparent: true, opacity: 0.48, roughness: 0.08, clearcoat: 1, depthWrite: false
+  });
+  const streamMat = new THREE.MeshBasicMaterial({ color: 0x7fd0ff, transparent: true, opacity: 0.82 });
+
+  // Lab Bench & Tiled Wall + Daylight Window
+  const bench = new THREE.Mesh(
+    new THREE.BoxGeometry(30, 0.8, 13),
+    new THREE.MeshStandardMaterial({ map: makeBenchTex(), roughness: 0.36, metalness: 0.14 })
+  );
+  bench.position.set(0, -0.4, -0.5); bench.receiveShadow = true; scene.add(bench);
+
+  const wall = new THREE.Mesh(
+    new THREE.PlaneGeometry(42, 18),
+    new THREE.MeshStandardMaterial({ map: makeTileTex(), roughness: 0.45 })
+  );
+  wall.position.set(0, 7.6, -6.8); wall.receiveShadow = true; scene.add(wall);
+
+  // Bright daylight lab window
+  const winPane = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 4.6), new THREE.MeshBasicMaterial({ color: 0xd9ecff }));
+  winPane.position.set(-2.5, 8.6, -6.72); scene.add(winPane);
+  const winFrame = new THREE.Mesh(new THREE.BoxGeometry(9.9, 0.25, 0.25), metalMat);
+  winFrame.position.set(-2.5, 6.2, -6.68); scene.add(winFrame);
+
+  // Shelf with background reagent bottles
+  const shelf = new THREE.Mesh(new THREE.BoxGeometry(11, 0.24, 1.8), whiteMat);
+  shelf.position.set(5.5, 6.8, -5.8); shelf.castShadow = true; scene.add(shelf);
+  [0xdbe8f5, 0xf2ebd9, 0xd8ead8, 0xe8d8e8].forEach((col, i) => {
+    const rb = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 1.45 + (i % 2) * 0.35, 18), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.18, transparent: true, opacity: 0.65 }));
+    rb.position.set(2.2 + i * 2.1, 7.7, -5.8); scene.add(rb);
+    const rc = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.26, 14), darkMat);
+    rc.position.set(2.2 + i * 2.1, 8.55 + (i % 2) * 0.18, -5.8); scene.add(rc);
+  });
+
+  // ==================== INTERACTIVE LABWARE ====================
+  const HOMES = {
+    waterBeaker: new THREE.Vector3(-7.0, 0, 1.15),
+    gelBeaker: new THREE.Vector3(-4.5, 0, 0.95),
+    stirRod: new THREE.Vector3(-4.5, 0, 0.95),
+    washBottle: new THREE.Vector3(-3.3, 0, -2.0),
+    sampleBottle: new THREE.Vector3(-2.7, 0, 2.35),
+    dropper: new THREE.Vector3(-1.9, 0.6, 2.35),
+    wasteBeaker: new THREE.Vector3(0.45, 0, 2.15)
+  };
+
+  function makeBeaker(r, h, labelTitle, labelSub, labelColor, liqColor, liqOpacity) {
+    const g = new THREE.Group();
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.97, h, 36, 1, true), glassMat);
+    wall.position.y = h / 2; g.add(wall);
+    const bot = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.97, r * 0.97, 0.08, 36), glassRimMat);
+    bot.position.y = 0.04; g.add(bot);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(r, 0.036, 10, 36), glassRimMat);
+    rim.rotation.x = Math.PI / 2; rim.position.y = h; g.add(rim);
+    const lbl = new THREE.Mesh(new THREE.PlaneGeometry(r * 1.15, h * 0.34), new THREE.MeshBasicMaterial({ map: makeLabelTex(labelTitle, labelSub, labelColor), side: THREE.DoubleSide }));
+    lbl.position.set(0, h * 0.52, r + 0.02); g.add(lbl);
+    const liqGeo = new THREE.CylinderGeometry(r * 0.93, r * 0.91, 1, 32);
+    liqGeo.translate(0, 0.5, 0);
+    const liq = new THREE.Mesh(liqGeo, new THREE.MeshPhysicalMaterial({ color: liqColor, transparent: true, opacity: liqOpacity, roughness: 0.14, clearcoat: 0.8 }));
+    liq.position.y = 0.08; liq.scale.y = 0.001; liq.visible = false; g.add(liq);
+    return { group: g, liquid: liq };
+  }
+
+  // 1) Distilled Water Beaker (用户可以直接拖到凝胶烧杯上方倾倒！)
+  const waterBeaker = makeBeaker(0.84, 1.85, "蒸馏水", "500 mL", "#2563eb", 0x8ed2ff, 0.58);
+  waterBeaker.group.position.copy(HOMES.waterBeaker);
+  waterBeaker.group.userData.dragId = "waterBeaker";
+  scene.add(waterBeaker.group);
+  addContactShadow(HOMES.waterBeaker.x, HOMES.waterBeaker.z, 1.15);
+
+  // 2) Sephadex G-50 Gel Beaker
+  const gelBeaker = makeBeaker(0.95, 1.95, "Sephadex G-50", "15g 干胶", "#0d8a5c", 0xefeee6, 0.92);
+  gelBeaker.group.position.copy(HOMES.gelBeaker);
+  gelBeaker.group.userData.dragId = "gelBeaker";
+  scene.add(gelBeaker.group);
+  addContactShadow(HOMES.gelBeaker.x, HOMES.gelBeaker.z, 1.3);
+
+  // Water layer inside gel beaker
+  const gbWaterGeo = new THREE.CylinderGeometry(0.89, 0.87, 1, 32); gbWaterGeo.translate(0, 0.5, 0);
+  const gbWater = new THREE.Mesh(gbWaterGeo, waterMat);
+  gbWater.position.y = 0.08; gbWater.visible = false;
+  gelBeaker.group.add(gbWater);
+
+  // Glass stirring rod (placed in gel beaker during stirring step)
+  const rodPivot = new THREE.Group();
+  rodPivot.position.copy(HOMES.gelBeaker).add(new THREE.Vector3(0, 1.0, 0));
+  const stirRod = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.55, 14), glassRimMat);
+  stirRod.position.set(0.38, 0.42, 0); stirRod.rotation.z = 0.2;
+  rodPivot.add(stirRod);
+  rodPivot.visible = false;
+  scene.add(rodPivot);
+
+  // Magnetic stir bar (error visual)
+  const magBar = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.65, 14), whiteMat);
+  magBar.rotation.z = Math.PI / 2; magBar.position.y = 0.16; magBar.visible = false;
+  gelBeaker.group.add(magBar);
+
+  // 3) Waste Beaker
+  const wasteBeaker = makeBeaker(0.75, 1.35, "废液缸", "WASTE", "#d12c2c", 0x9ab8c8, 0.5);
+  wasteBeaker.group.position.copy(HOMES.wasteBeaker);
+  scene.add(wasteBeaker.group);
+  addContactShadow(HOMES.wasteBeaker.x, HOMES.wasteBeaker.z, 1.0);
+
+  // 4) Wash Bottle (蒸馏水洗瓶)
+  const washBottle = new THREE.Group();
+  const wbBody = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.48, 1.45, 24), new THREE.MeshPhysicalMaterial({ color: 0xe6f2fa, transparent: true, opacity: 0.68, roughness: 0.25 }));
+  wbBody.position.y = 0.725; washBottle.add(wbBody);
+  const wbCap = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.28, 18), capBlueMat);
+  wbCap.position.y = 1.56; washBottle.add(wbCap);
+  const wbCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 1.6, 0), new THREE.Vector3(0.08, 2.0, 0.05), new THREE.Vector3(0.45, 1.9, 0.22)]);
+  washBottle.add(new THREE.Mesh(new THREE.TubeGeometry(wbCurve, 14, 0.038, 8, false), glassRimMat));
+  washBottle.position.copy(HOMES.washBottle);
+  washBottle.userData.dragId = "washBottle";
+  scene.add(washBottle);
+  addContactShadow(HOMES.washBottle.x, HOMES.washBottle.z, 0.65);
+
+  // 5) Sample Bottle & Dropper
+  const sampleBottle = makeBeaker(0.38, 0.95, "混合样", "18滴", "#6d28d9", 0x452b73, 0.92);
+  sampleBottle.group.position.copy(HOMES.sampleBottle);
+  sampleBottle.liquid.visible = true; sampleBottle.liquid.scale.y = 0.58;
+  scene.add(sampleBottle.group);
+
+  const dropper = new THREE.Group();
+  const drTube = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.015, 1.15, 12), glassRimMat);
+  drTube.position.y = 0.58; dropper.add(drTube);
+  const drBulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 12), new THREE.MeshStandardMaterial({ color: 0x333c48, roughness: 0.7 }));
+  drBulb.scale.set(1, 1.35, 1); drBulb.position.y = 1.24; dropper.add(drBulb);
+  const drLiq = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.012, 0.52, 10), new THREE.MeshBasicMaterial({ color: 0x452b73 }));
+  drLiq.position.y = 0.34; dropper.add(drLiq);
+  dropper.position.copy(HOMES.dropper);
+  dropper.userData.dragId = "dropper";
+  scene.add(dropper);
+
+  // Pouring Stream Mesh
+  const pourStream = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.032, 1, 12), streamMat);
+  pourStream.visible = false; scene.add(pourStream);
+  function showStream(from, to, colorHex = 0x7fd0ff) {
+    const d = new THREE.Vector3().subVectors(to, from);
+    pourStream.visible = true;
+    pourStream.material.color.setHex(colorHex);
+    pourStream.position.copy(from).addScaledVector(d, 0.5);
+    pourStream.scale.set(1, d.length(), 1);
+    pourStream.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+  }
+
+  // ==================== TWO-END SCREW-CAP COLUMN ====================
+  const standGroup = new THREE.Group();
+  standGroup.position.set(-1.35, 0, 0);
+  scene.add(standGroup);
+  const sBase = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.16, 1.9), darkMat);
+  sBase.position.y = 0.08; sBase.castShadow = true; sBase.receiveShadow = true; standGroup.add(sBase);
+  const sRod = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 7.6, 18), metalMat);
+  sRod.position.set(-0.78, 3.8, -0.45); sRod.castShadow = true; standGroup.add(sRod);
+  [2.9, 5.2].forEach((y) => {
+    const boss = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.28), darkMat);
+    boss.position.set(-0.78, y, -0.45); standGroup.add(boss);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.96, 12), metalMat);
+    arm.rotation.z = Math.PI / 2; arm.rotation.y = -0.48; arm.position.set(-0.36, y, -0.2); standGroup.add(arm);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.036, 10, 28), darkMat);
+    ring.rotation.x = Math.PI / 2; ring.position.set(0.08, y, 0.02); standGroup.add(ring);
+  });
+
+  const colGroup = new THREE.Group();
+  const COL_H = 4.6, COL_R = 0.36;
+  colGroup.position.set(0.08, 1.78, 0.02);
+  standGroup.add(colGroup);
+  const COL_TOP_WORLD = new THREE.Vector3(-1.27, 1.78 + COL_H, 0.02);
+
+  // Gel bed dynamic canvas texture
+  const bedCanvas = document.createElement("canvas"); bedCanvas.width = 256; bedCanvas.height = 512;
+  const bedCtx = bedCanvas.getContext("2d");
+  const bedTex = new THREE.CanvasTexture(bedCanvas);
+  const gelBedMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(COL_R - 0.03, COL_R - 0.03, 1, 36),
+    new THREE.MeshStandardMaterial({ map: bedTex, roughness: 0.45 })
+  );
+  gelBedMesh.visible = false; colGroup.add(gelBedMesh);
+
+  const colWaterMesh = new THREE.Mesh(new THREE.CylinderGeometry(COL_R - 0.025, COL_R - 0.025, 1, 32), waterMat);
+  colWaterMesh.visible = false; colGroup.add(colWaterMesh);
+
+  const sampleLayer = new THREE.Mesh(
+    new THREE.CylinderGeometry(COL_R - 0.024, COL_R - 0.024, 0.16, 32),
+    new THREE.MeshBasicMaterial({ color: 0x3b286b, transparent: true, opacity: 0.9 })
+  );
+  sampleLayer.visible = false; colGroup.add(sampleLayer);
+
+  const colGlass = new THREE.Mesh(new THREE.CylinderGeometry(COL_R, COL_R, COL_H, 36, 1, true), glassMat);
+  colGlass.position.y = COL_H / 2; colGroup.add(colGlass);
+
+  // Target 2cm-from-top ring
+  const targetLine = new THREE.Mesh(
+    new THREE.TorusGeometry(COL_R + 0.014, 0.015, 8, 32),
+    new THREE.MeshBasicMaterial({ color: 0x2bd398 })
+  );
+  targetLine.rotation.x = Math.PI / 2; targetLine.position.y = COL_H - 0.52; targetLine.visible = false;
+  colGroup.add(targetLine);
+
+  // Threads + Two-End Screw Caps
+  for (let i = 0; i < 3; i++) {
+    const t1 = new THREE.Mesh(new THREE.TorusGeometry(COL_R + 0.018, 0.015, 8, 28), glassRimMat);
+    t1.rotation.x = Math.PI / 2; t1.position.y = COL_H - 0.06 - i * 0.08; colGroup.add(t1);
+    const t2 = t1.clone(); t2.position.y = 0.06 + i * 0.08; colGroup.add(t2);
+  }
+  function makeScrewCap(isTop) {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(COL_R + 0.095, COL_R + 0.095, 0.34, 24), capBlueMat));
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.29, 0.04), capBlueMat);
+      ridge.position.set(Math.cos(a) * (COL_R + 0.1), 0, Math.sin(a) * (COL_R + 0.1));
+      ridge.rotation.y = -a; g.add(ridge);
+    }
+    const frit = new THREE.Mesh(new THREE.CylinderGeometry(COL_R - 0.02, COL_R - 0.02, 0.06, 24), whiteMat);
+    frit.position.y = isTop ? -0.17 : 0.17; g.add(frit);
+    const oRing = new THREE.Mesh(new THREE.TorusGeometry(COL_R - 0.015, 0.032, 10, 28), oRingMat);
+    oRing.rotation.x = Math.PI / 2; oRing.position.y = isTop ? -0.14 : 0.14; g.add(oRing);
+    const adapter = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.26, 16), whiteMat);
+    adapter.position.y = isTop ? 0.28 : -0.28; g.add(adapter);
+    const barb = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.04, 0.22, 14), metalMat);
+    barb.position.y = isTop ? 0.48 : -0.48; g.add(barb);
+    return g;
+  }
+  const bottomCap = makeScrewCap(false); bottomCap.userData.capId = "bottomCap"; colGroup.add(bottomCap);
+  const topCap = makeScrewCap(true); topCap.userData.capId = "topCap"; colGroup.add(topCap);
+
+  // Bubbles defect
+  const bubbleGrp = new THREE.Group();
+  for (let i = 0; i < 16; i++) {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.042 + Math.random() * 0.035, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }));
+    const a = Math.random() * Math.PI * 2, r = Math.random() * (COL_R - 0.12);
+    b.position.set(Math.cos(a) * r, 0.16 + Math.random() * 2.4, Math.sin(a) * r);
+    bubbleGrp.add(b);
+  }
+  bubbleGrp.visible = false; colGroup.add(bubbleGrp);
+
+  // ==================== RESERVOIR, PUMP, COLLECTOR ====================
+  const resGrp = new THREE.Group(); resGrp.position.set(-2.95, 0, -2.0);
+  // stand ring for reservoir
+  const resShelf = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.12, 24), darkMat);
+  resShelf.position.set(-2.95, 5.1, -2.0); scene.add(resShelf);
+  resGrp.position.set(-2.95, 5.16, -2.0);
+  const rGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.4, 24, 1, true), glassMat);
+  rGlass.position.y = 0.7; resGrp.add(rGlass);
+  const rLiq = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 1.15, 24), waterMat);
+  rLiq.position.y = 0.6; resGrp.add(rLiq);
+  const rCap = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.2, 18), capBlueMat);
+  rCap.position.y = 1.65; resGrp.add(rCap);
+  scene.add(resGrp);
+
+  // Peristaltic Pump
+  const pumpGrp = new THREE.Group(); pumpGrp.position.set(1.35, 0, -0.55); scene.add(pumpGrp);
+  const pBody = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.08, 1.32), new THREE.MeshStandardMaterial({ color: 0xaabccc, roughness: 0.35, metalness: 0.15 }));
+  pBody.position.y = 0.54; pBody.castShadow = true; pBody.receiveShadow = true; pumpGrp.add(pBody);
+  const lcdCanvas = document.createElement("canvas"); lcdCanvas.width = 256; lcdCanvas.height = 80;
+  const lcdCtx = lcdCanvas.getContext("2d"); const lcdTex = new THREE.CanvasTexture(lcdCanvas);
+  const lcdMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.3), new THREE.MeshBasicMaterial({ map: lcdTex }));
+  lcdMesh.position.set(-0.2, 0.38, 0.67); pumpGrp.add(lcdMesh);
+  function updateLCD(rate, run) {
+    lcdCtx.fillStyle = run ? "#0a2e22" : "#131c26"; lcdCtx.fillRect(0, 0, 256, 80);
+    lcdCtx.strokeStyle = run ? "#2bd398" : "#3b93ff"; lcdCtx.lineWidth = 3; lcdCtx.strokeRect(4, 4, 248, 72);
+    lcdCtx.fillStyle = run ? "#52f7be" : "#8fd0ff"; lcdCtx.font = "bold 30px monospace"; lcdCtx.fillText(`${rate.toFixed(1)} mL/min`, 16, 48);
+    lcdCtx.font = "14px sans-serif"; lcdCtx.fillText(run ? "RUN ▶" : "IDLE ■", 18, 68);
+    lcdTex.needsUpdate = true;
+  }
+  updateLCD(0.3, false);
+  const rotorGrp = new THREE.Group(); rotorGrp.position.set(0.4, 0.84, 0.72); pumpGrp.add(rotorGrp);
+  const rBack = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.28, 24), darkMat);
+  rBack.rotation.x = Math.PI / 2; rBack.position.set(0.4, 0.84, 0.58); pumpGrp.add(rBack);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const rl = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.22, 14), metalMat);
+    rl.rotation.x = Math.PI / 2; rl.position.set(Math.cos(a) * 0.22, Math.sin(a) * 0.22, 0); rotorGrp.add(rl);
+  }
+  addContactShadow(1.35, -0.55, 1.45);
+
+  // Automatic Fraction Collector (30 tubes)
+  const collGrp = new THREE.Group(); collGrp.position.set(4.5, 0, 0.7); scene.add(collGrp);
+  const cBase = new THREE.Mesh(new THREE.CylinderGeometry(2.22, 2.32, 0.38, 48), new THREE.MeshStandardMaterial({ color: 0xd9cfc0, roughness: 0.42 }));
+  cBase.position.y = 0.19; cBase.castShadow = true; cBase.receiveShadow = true; collGrp.add(cBase);
+  const cDeck = new THREE.Mesh(new THREE.CylinderGeometry(2.02, 2.02, 0.08, 48), darkMat);
+  cDeck.position.y = 0.4; collGrp.add(cDeck);
+  const cTower = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 2.25, 24), whiteMat);
+  cTower.position.y = 1.32; cTower.castShadow = true; collGrp.add(cTower);
+  const armPivot = new THREE.Group(); armPivot.position.y = 2.32; collGrp.add(armPivot);
+  const armBar = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.14, 0.16), darkMat);
+  armBar.position.set(0.86, 0, 0); armPivot.add(armBar);
+  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.018, 0.42, 10), metalMat);
+  nozzle.position.set(1.76, -0.22, 0); armPivot.add(nozzle);
+  const droplet = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), new THREE.MeshBasicMaterial({ color: 0x8ad0ff }));
+  droplet.visible = false; armPivot.add(droplet);
+  addContactShadow(4.5, 0.7, 2.9);
+
+  const tubePos = [], tubeLiqs = [];
+  for (let i = 0; i < NUM_TUBES; i++) {
+    const outer = i < 18, idx = outer ? i : i - 18, cnt = outer ? 18 : 12, r = outer ? 1.76 : 1.18;
+    const a = (idx / cnt) * Math.PI * 2, tx = Math.cos(a) * r, tz = Math.sin(a) * r;
+    tubePos.push({ x: tx, z: tz, r });
+    const g = new THREE.Group(); g.position.set(tx, 0.44, tz); collGrp.add(g);
+    const tg = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 1.32, 16, 1, true), glassMat);
+    tg.position.y = 0.66; tg.userData.tubeIndex = i; g.add(tg);
+    const tl = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 1, 16), new THREE.MeshStandardMaterial({ color: 0xeef5fc, transparent: true, opacity: 0.92, roughness: 0.18 }));
+    tl.visible = false; tl.userData.tubeIndex = i; g.add(tl);
+    const tr = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.015, 8, 20), glassRimMat);
+    tr.rotation.x = Math.PI / 2; tr.position.y = 1.32; g.add(tr);
+    tubeLiqs.push(tl);
+  }
+  const selRing = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.032, 10, 24), new THREE.MeshBasicMaterial({ color: 0x3b93ff }));
+  selRing.rotation.x = Math.PI / 2; selRing.visible = false; collGrp.add(selRing);
+
+  // Silicone tubing
+  const tubeMat = new THREE.MeshStandardMaterial({ color: 0xe2ecf5, transparent: true, opacity: 0.68, roughness: 0.25 });
+  const cColPump = new THREE.CatmullRomCurve3([new THREE.Vector3(-1.27, 1.18, 0.02), new THREE.Vector3(-0.6, 0.6, 0.02), new THREE.Vector3(0.3, 0.55, -0.1), new THREE.Vector3(1.72, 0.9, 0.12)]);
+  scene.add(new THREE.Mesh(new THREE.TubeGeometry(cColPump, 28, 0.035, 10, false), tubeMat));
+  const tubWaste = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(1.72, 0.85, 0.12), new THREE.Vector3(1.2, 1.15, 1.4), new THREE.Vector3(0.45, 0.92, 2.15)]), 22, 0.035, 10, false), tubeMat);
+  scene.add(tubWaste);
+  const tubColl = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(1.72, 0.85, 0.12), new THREE.Vector3(2.6, 2.0, 0.4), new THREE.Vector3(4.5, 2.4, 0.7)]), 24, 0.035, 10, false), tubeMat);
+  tubColl.visible = false; scene.add(tubColl);
+  const tubRes = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(-2.95, 6.85, -2.0), new THREE.Vector3(-2.1, 7.15, -0.9), new THREE.Vector3(-1.27, 6.85, 0.02)]), 24, 0.032, 10, false), tubeMat);
+  tubRes.visible = false; scene.add(tubRes);
+
+  // Pulsing 3D Target Beacon Ring (shows where to drag!)
+  const beacon = new THREE.Group();
+  const bRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.045, 10, 40), new THREE.MeshBasicMaterial({ color: 0x3b93ff, transparent: true, opacity: 0.9 }));
+  bRing.rotation.x = Math.PI / 2; beacon.add(bRing);
+  const bArrow = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.5, 14), new THREE.MeshBasicMaterial({ color: 0x5fd0ff }));
+  bArrow.rotation.x = Math.PI; bArrow.position.y = 1.15; beacon.add(bArrow);
+  beacon.visible = false; scene.add(beacon);
+
+  // ==================== CAMERA ORBIT ====================
+  const camTarget = new THREE.Vector3(-0.3, 2.2, 0.2);
+  let goalT = camTarget.clone(), theta = 0.22, phi = 1.12, rad = 14.2, gTheta = 0.22, gPhi = 1.12, gRad = 14.2;
+  const CAMS = {
+    overview: { t: 0.22, p: 1.12, r: window.innerWidth < 900 ? 18 : 14.2, tg: [-0.3, 2.2, 0.2] },
+    beaker: { t: 0.16, p: 1.14, r: 6.8, tg: [-5.3, 1.0, 1.0] },
+    column: { t: 0.14, p: 1.24, r: 7.4, tg: [-1.25, 3.6, 0.02] },
+    collector: { t: -0.25, p: 0.94, r: 7.8, tg: [4.45, 1.1, 0.7] }
+  };
+  function setCam(name) {
+    const c = CAMS[name] || CAMS.overview;
+    gTheta = c.t; gPhi = c.p; gRad = c.r; goalT.set(...c.tg);
+    document.querySelectorAll("[data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === name));
+  }
+  function updateCam() {
+    theta += (gTheta - theta) * 0.11; phi += (gPhi - phi) * 0.11; rad += (gRad - rad) * 0.11;
+    camTarget.lerp(goalT, 0.11);
+    const sp = Math.sin(phi);
+    camera.position.set(camTarget.x + rad * sp * Math.sin(theta), camTarget.y + rad * Math.cos(phi), camTarget.z + rad * sp * Math.cos(theta));
+    camera.lookAt(camTarget);
+  }
+
+  // ==================== STATE & 12 STEPS ====================
+  const STEPS = [
+    { key: "pour_water", title: "拖动蒸馏水烧杯，倒入凝胶烧杯", cam: "beaker",
+      desc: "直接拖动左侧蓝色液体的<b>蒸馏水烧杯</b>到<b>Sephadex G-50 干胶烧杯</b>上方，烧杯会自动倾斜倒水。",
+      tip: "按教材要求：15 g Sephadex G-50 干胶加入 500 mL 蒸馏水。",
+      hint: "把【蒸馏水烧杯】拖到【凝胶烧杯】上方", dragObj: "waterBeaker", dropTarget: "gelBeaker" },
+    { key: "stir_gel", title: "轻柔搅拌凝胶溶胀", cam: "beaker",
+      desc: "直接在 3D 场景里的<b>凝胶烧杯/玻璃棒</b>上左右或画圈拖动搅拌（或点下方按钮），看进度条满 100% 即完成。<b>容错高</b>，正常快速拖动不会误报！",
+      tip: "严禁使用磁力搅拌器高速搅拌，否则凝胶微球会机械破碎产生细颗粒。",
+      hint: "在【凝胶烧杯】上拖动搅拌（有进度条）" },
+    { key: "decant", title: "拖动凝胶烧杯，倾去上层细颗粒", cam: "beaker",
+      desc: "静置沉降后，拖动<b>凝胶烧杯</b>到<b>废液缸</b>上方倾去上层悬浮细颗粒。",
+      tip: "重复洗涤倾析至上清液澄清透明，可避免细颗粒堵塞筛板。",
+      hint: "把【凝胶烧杯】拖到【废液缸】上方", dragObj: "gelBeaker", dropTarget: "wasteBeaker" },
+    { key: "bot_cap", title: "拧紧层析柱下端蓝色旋盖", cam: "column",
+      desc: "本实验采用<b>两端带旋盖</b>的 1 × 20 cm 玻璃柱。直接<b>点击或左右拖动 3D 下端蓝色旋盖</b>将其拧紧，或点击下方按钮。",
+      tip: "下盖未拧紧会导致装柱漏液、进气泡。",
+      hint: "点击/拖动【下端蓝色旋盖】或点下方按钮", dropTarget: "bottomCap" },
+    { key: "purge_water", title: "拧开上盖，拖动洗瓶预加蒸馏水排气泡", cam: "column",
+      desc: "拧开上端蓝色旋盖后，直接拖动<b>蒸馏水洗瓶</b>到<b>层析柱口</b>上方加水，赶走底端筛板下方的死体积气泡。",
+      tip: "跳过排气泡直接装胶，柱底会留有空气断层导致沟流。",
+      hint: "把【洗瓶】拖到【层析柱顶口】上方", dragObj: "washBottle", dropTarget: "columnTop" },
+    { key: "pack_gel", title: "拖动凝胶烧杯，沿壁装柱至 2 cm 标线", cam: "column",
+      desc: "拖动<b>Sephadex G-50 凝胶烧杯</b>到<b>层析柱顶口</b>，烧杯会自动倾斜沿内壁缓缓灌装，直达绿色标线（距柱口 2 cm）。",
+      tip: "装柱过程始终保持液面高于凝胶面，绝不可断层或跑干。",
+      hint: "把【凝胶烧杯】拖到【层析柱顶口】上方", dragObj: "gelBeaker", dropTarget: "columnTop" },
+    { key: "top_cap_stab", title: "拧紧上旋盖，0.3 mL/min 压实柱床", cam: "column",
+      desc: "拧紧上端蓝色旋盖，启动蠕动泵以 0.3 mL/min 蒸馏水恒流压实稳定柱床。",
+      tip: "压实后柱床高度稳定，表面平整无裂缝。",
+      hint: "点击下方【拧紧上盖并压实】" },
+    { key: "lower_level", title: "拧开上盖，放液至恰好与胶面齐平", cam: "column",
+      desc: "设定收集器 3 min/管，打开出口让水层下降。当指针进入<b>绿色齐平区</b>时点击停止！（若一直不关导致跑干会报错）",
+      tip: "保留一层极薄水膜，绝对不要让凝胶表面暴露于空气干裂。",
+      hint: "点击【开始放液】，在绿区内点【停止】" },
+    { key: "load_sample", title: "拖动滴管，沿内壁加混合样品", cam: "column",
+      desc: "拖动桌面上的<b>胶头滴管</b>到<b>层析柱顶口</b>，沿玻璃内壁缓缓加入混合样品（蓝葡聚糖 + 细胞色素 C + 重铬酸钾各 6 滴）。",
+      tip: "不可垂直猛冲柱床表面，否则谱带倾斜展宽。",
+      hint: "把【滴管】拖到【层析柱顶口】上方", dragObj: "dropper", dropTarget: "columnTop" },
+    { key: "enter_sample", title: "管路拨至第 1 管，渗入样品并补水封柱", cam: "column",
+      desc: "先将出口管路移至第 1 号收集管，再渗入样品、沿壁补水并拧紧上旋盖接通蒸馏水储液瓶。",
+      tip: "忘记移管路直接放液会让样品流入废液缸。",
+      hint: "先点【移至第 1 管】→ 再点【渗入并封柱】" },
+    { key: "elute", title: "恒流洗脱与 30 管自动收集", cam: "overview",
+      desc: "以 0.3 mL/min 蒸馏水洗脱，观察柱内<b>蓝 → 红 → 橙黄</b>三条色带依次拉开距离，收集器同步滴液填管并绘制 2D 洗脱曲线。",
+      tip: "可调节倍速（1×/3×/6×）或测试 1.5 mL/min 过快流速的影响。",
+      hint: "正在洗脱收集，可调倍速或流速" },
+    { key: "results", title: "观察 30 管馏分与洗脱曲线", cam: "collector",
+      desc: "点击 3D 收集器上的任意试管，或点击右侧 2D 洗脱曲线，查看各管体积、成分及颜色深浅评分。",
+      tip: "洗脱顺序：蓝葡聚糖（~2,000 kDa，V₀）→ 细胞色素 C（12,400 Da）→ 重铬酸钾（294 Da，V₀+Vᵢ）。",
+      hint: "实验完成！点击任意试管查看馏分" }
+  ];
+
+  let S = {
+    step: 0, errors: 0, defect: null,
+    waterInGel: 0, stirProg: 0, decanted: false,
+    botCap: 0, topCap: 1, purged: false,
+    bedH: 0, waterAbove: 0.8, sampleOnTop: 0,
+    tubingToColl: false, elutionRunning: false, elutionProg: 0,
+    flowRate: 0.3, speed: 3, broad: 1.0, selTube: -1,
+    outletDropping: false,
+    anim: null, // { type, t, dur }
+    tubes: Array.from({ length: NUM_TUBES }, () => ({ b: 0, r: 0, y: 0, fill: 0 }))
+  };
+  let errSnap = null;
+
+  function snapshotForStep(idx) {
+    S.defect = null; S.anim = null; S.outletDropping = false; S.elutionRunning = false;
+    S.waterInGel = idx >= 1 ? 1 : 0;
+    S.stirProg = idx >= 2 ? 1 : 0;
+    S.decanted = idx >= 3;
+    S.botCap = idx >= 4 ? 1 : 0;
+    S.purged = idx >= 5;
+    S.topCap = (idx === 4 || idx === 5 || idx === 8 || idx === 9) ? 0 : 1;
+    S.bedH = idx >= 6 ? 1 : 0;
+    S.waterAbove = idx === 8 ? 0.16 : 0.8;
+    S.sampleOnTop = idx === 9 ? 1 : 0;
+    S.tubingToColl = idx >= 10;
+    if (idx >= 11) {
+      S.elutionProg = 1; S.elutionRunning = false;
+      for (let i = 0; i < NUM_TUBES; i++) {
+        const c = compAt(i + 0.85, S.broad);
+        S.tubes[i] = { b: c.b, r: c.r, y: c.y, fill: 1 };
+      }
+    } else if (idx === 10) {
+      S.elutionProg = 0; S.elutionRunning = true;
+      S.tubes = Array.from({ length: NUM_TUBES }, () => ({ b: 0, r: 0, y: 0, fill: 0 }));
+    } else {
+      S.elutionProg = 0;
+      S.tubes = Array.from({ length: NUM_TUBES }, () => ({ b: 0, r: 0, y: 0, fill: 0 }));
+    }
+    // Reset movable labware positions
+    waterBeaker.group.position.copy(HOMES.waterBeaker); waterBeaker.group.rotation.set(0, 0, 0);
+    gelBeaker.group.position.copy(HOMES.gelBeaker); gelBeaker.group.rotation.set(0, 0, 0);
+    washBottle.position.copy(HOMES.washBottle); washBottle.rotation.set(0, 0, 0);
+    dropper.position.copy(HOMES.dropper); dropper.rotation.set(0, 0, 0);
+    pourStream.visible = false;
+  }
+
+  function goToStep(idx, quiet) {
+    idx = Math.max(0, Math.min(STEPS.length - 1, idx));
+    S.step = idx;
+    snapshotForStep(idx);
+    setCam(STEPS[idx].cam);
+    if (!quiet) AudioFX.click();
+    sync3D(); renderUI();
+  }
+
+  // ==================== BUILD STEP LIST & 2D CURVE ====================
+  const listEl = document.getElementById("step-list-card");
+  STEPS.forEach((st, i) => {
+    const d = document.createElement("div");
+    d.className = "sitem";
+    d.innerHTML = `<span class="idx">${i + 1}</span><span>${st.title}</span>`;
+    d.addEventListener("click", () => { goToStep(i); toast(`已跳转到第 ${i + 1} 步`); });
+    listEl.appendChild(d);
+  });
+
+  const curveCanvas = document.getElementById("curve-canvas");
+  const cctx = curveCanvas.getContext("2d");
+  const tubeStrip = document.getElementById("tube-strip");
+  for (let i = 0; i < NUM_TUBES; i++) {
+    const el = document.createElement("div"); el.className = "tube-mini";
+    el.addEventListener("click", () => { selectTube(i); AudioFX.click(); });
+    tubeStrip.appendChild(el);
+  }
+  curveCanvas.addEventListener("click", (e) => {
+    const r = curveCanvas.getBoundingClientRect();
+    const idx = Math.max(0, Math.min(29, Math.round((((e.clientX - r.left) / r.width - 0.05) / 0.93) * 29)));
+    selectTube(idx); AudioFX.click();
+  });
+  function selectTube(i) {
+    S.selTube = i;
+    const t = S.tubes[i];
+    let info = "未收集";
+    if (t.fill > 0.05) {
+      const m = Math.max(t.b, t.r, t.y);
+      if (m < 0.14) info = "无色（纯蒸馏水）";
+      else if (t.b >= t.r && t.b >= t.y) info = `蓝葡聚糖 (${(t.b * 5).toFixed(1)})`;
+      else if (t.r >= t.b && t.r >= t.y) info = `细胞色素C (${(t.r * 5).toFixed(1)})`;
+      else info = `重铬酸钾 (${(t.y * 5).toFixed(1)})`;
+    }
+    document.getElementById("tube-info").textContent = `第 ${i + 1} 管：${info}`;
+    sync3D(); renderCurve();
+  }
+  function renderCurve() {
+    const w = curveCanvas.width, h = curveCanvas.height;
+    cctx.clearRect(0, 0, w, h);
+    const pl = 28, pr = 10, pt = 10, pb = 22, pw = w - pl - pr, ph = h - pt - pb;
+    cctx.strokeStyle = "rgba(148,179,212,0.18)"; cctx.lineWidth = 1;
+    for (let i = 0; i <= 5; i++) { const y = pt + (i / 5) * ph; cctx.beginPath(); cctx.moveTo(pl, y); cctx.lineTo(w - pr, y); cctx.stroke(); }
+    cctx.fillStyle = "#8ca2ba"; cctx.font = "14px sans-serif"; cctx.textAlign = "center";
+    [1, 6, 12, 18, 24, 30].forEach((n) => cctx.fillText(String(n), pl + ((n - 1) / 29) * pw, h - 5));
+    const maxV = S.elutionProg * 30;
+    [["b", "#3b82f6"], ["r", "#ef4444"], ["y", "#f59e0b"]].forEach(([k, col]) => {
+      if (maxV < 0.1) return;
+      cctx.strokeStyle = col; cctx.lineWidth = 3; cctx.beginPath();
+      for (let v = 0; v <= Math.min(30, maxV); v += 0.3) {
+        const c = compAt(v, S.broad);
+        const x = pl + (Math.max(0, v - 1) / 29) * pw, y = pt + (1 - c[k]) * ph;
+        if (v === 0) cctx.moveTo(x, y); else cctx.lineTo(x, y);
+      }
+      cctx.stroke();
+    });
+    if (S.selTube >= 0) {
+      const x = pl + (S.selTube / 29) * pw;
+      cctx.strokeStyle = "rgba(255,255,255,0.55)"; cctx.setLineDash([4, 4]);
+      cctx.beginPath(); cctx.moveTo(x, pt); cctx.lineTo(x, h - pb); cctx.stroke(); cctx.setLineDash([]);
+    }
+    for (let i = 0; i < NUM_TUBES; i++) {
+      const t = S.tubes[i];
+      tubeStrip.children[i].style.background = t.fill > 0.05 ? rgbCss(compRGB(t.b, t.r, t.y)) : "rgba(255,255,255,0.08)";
+      tubeStrip.children[i].classList.toggle("sel", i === S.selTube);
+    }
+    document.getElementById("curve-vol").textContent = `${maxV.toFixed(1)} mL`;
+    document.getElementById("st-vol").textContent = `${maxV.toFixed(1)} mL`;
+  }
+
+  // ==================== ERROR & ROLLBACK ====================
+  function triggerError(title, body, tip, defect) {
+    errSnap = JSON.parse(JSON.stringify(S));
+    S.defect = defect; S.elutionRunning = false; S.outletDropping = false; S.errors += 1;
+    AudioFX.err(); sync3D();
+    document.getElementById("err-title").textContent = title;
+    document.getElementById("err-body").textContent = body;
+    document.getElementById("err-tip").textContent = "正确操作：" + tip;
+    document.getElementById("err-badge").textContent = `纠错 ${S.errors} 次`;
+    document.getElementById("error-modal").classList.add("show");
+  }
+  document.getElementById("btn-rollback").addEventListener("click", () => {
+    document.getElementById("error-modal").classList.remove("show");
+    if (errSnap) { const e = S.errors; S = errSnap; S.errors = e; S.defect = null; errSnap = null; }
+    if (S.step === 7) { S.waterAbove = 0.8; S.outletDropping = false; }
+    AudioFX.click(); toast("已退回前一步，请重试"); sync3D(); renderUI();
+  });
+
+  // ==================== 3D DIRECT DRAG & DROP + STIR ====================
+  const rc = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  let dragObj = null, dragId = null, dragPlane = new THREE.Plane(), dragOffset = new THREE.Vector3();
+  let orbitActive = false, lastX = 0, lastY = 0, lastPinch = null, downMoved = 0;
+  let stirring = false, stirLastAng = 0;
+  const ptrs = new Map();
+
+  function getScreenPos(v3) {
+    const p = v3.clone().project(camera);
+    const r = renderer.domElement.getBoundingClientRect();
+    return { x: (p.x * 0.5 + 0.5) * r.width + r.left, y: (-p.y * 0.5 + 0.5) * r.height + r.top };
+  }
+  function targetWorldFor(key) {
+    if (key === "gelBeaker") return HOMES.gelBeaker.clone().add(new THREE.Vector3(0, 1.2, 0));
+    if (key === "wasteBeaker") return HOMES.wasteBeaker.clone().add(new THREE.Vector3(0, 0.9, 0));
+    if (key === "columnTop") return COL_TOP_WORLD.clone();
+    if (key === "bottomCap") { const p = new THREE.Vector3(); bottomCap.getWorldPosition(p); p.y -= 0.1; return p; }
+    if (key === "topCap") { const p = new THREE.Vector3(); topCap.getWorldPosition(p); p.y += 0.15; return p; }
+    return null;
+  }
+  function findDraggable(cx, cy) {
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.x = ((cx - r.left) / r.width) * 2 - 1;
+    ndc.y = -((cy - r.top) / r.height) * 2 + 1;
+    rc.setFromCamera(ndc, camera);
+    const hits = rc.intersectObjects(scene.children, true);
+    for (const h of hits) {
+      let o = h.object;
+      while (o) {
+        if (o.userData && o.userData.dragId) return { id: o.userData.dragId, obj: o };
+        if (o.userData && o.userData.capId) return { capId: o.userData.capId, obj: o };
+        if (typeof o.userData?.tubeIndex === "number") return { tubeIndex: o.userData.tubeIndex };
+        o = o.parent;
+      }
+    }
+    return null;
+  }
+
+  renderer.domElement.addEventListener("pointerdown", (e) => {
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    downMoved = 0; lastX = e.clientX; lastY = e.clientY;
+    const st = STEPS[S.step];
+    const hit = findDraggable(e.clientX, e.clientY);
+
+    // Clicking a 3D test tube
+    if (hit && typeof hit.tubeIndex === "number") {
+      selectTube(hit.tubeIndex); AudioFX.click(); return;
+    }
+
+    // Click/tap bottom screw cap directly in Step 4!
+    if (S.step === 3 && hit && hit.capId === "bottomCap" && !S.anim) {
+      S.anim = { type: "tighten_bot_cap", t: 0, dur: 1.0 };
+      AudioFX.click();
+      return;
+    }
+
+    // Stir directly on gel beaker in Step 2!
+    if (S.step === 1 && hit && hit.id === "gelBeaker") {
+      stirring = true;
+      stirLastAng = Math.atan2(e.clientY - getScreenPos(HOMES.gelBeaker).y, e.clientX - getScreenPos(HOMES.gelBeaker).x);
+      renderer.domElement.setPointerCapture(e.pointerId);
+      return;
+    }
+
+    // Real 3D dragging of active labware!
+    if (st.dragObj && hit && hit.id === st.dragObj && !S.anim) {
+      dragObj = hit.obj; dragId = hit.id;
+      const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+      const anchor = dragObj.position.clone();
+      dragPlane.setFromNormalAndCoplanarPoint(dir, anchor);
+      const ip = new THREE.Vector3(); rc.ray.intersectPlane(dragPlane, ip);
+      dragOffset.copy(anchor).sub(ip);
+      renderer.domElement.setPointerCapture(e.pointerId);
+      toast("拖动到发光圆环处松手！");
+      return;
+    }
+
+    // Otherwise orbit camera
+    if (ptrs.size === 1) {
+      orbitActive = true;
+      renderer.domElement.setPointerCapture(e.pointerId);
+    }
+  });
+
+  renderer.domElement.addEventListener("pointermove", (e) => {
+    if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (stirring && S.step === 1) {
+      const sp = getScreenPos(HOMES.gelBeaker);
+      const ang = Math.atan2(e.clientY - sp.y, e.clientX - sp.x);
+      let dAng = ang - stirLastAng;
+      if (dAng > Math.PI) dAng -= Math.PI * 2;
+      if (dAng < -Math.PI) dAng += Math.PI * 2;
+      stirLastAng = ang;
+      rodPivot.rotation.y += dAng;
+      // Generous, smooth progress (around 2 seconds of stirring completes it!)
+      S.stirProg = Math.min(1, S.stirProg + Math.max(Math.abs(dAng) * 0.085, 0.012));
+      updateProgUI(S.stirProg, `正在轻柔搅拌 ${Math.round(S.stirProg * 100)}%`);
+      if (S.stirProg >= 1) {
+        stirring = false;
+        AudioFX.ok(); toast("搅拌溶胀均匀！静置沉降完成", "ok");
+        goToStep(2, true);
+      }
+      return;
+    }
+
+    if (dragObj) {
+      const r = renderer.domElement.getBoundingClientRect();
+      ndc.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+      ndc.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+      rc.setFromCamera(ndc, camera);
+      const ip = new THREE.Vector3();
+      if (rc.ray.intersectPlane(dragPlane, ip)) {
+        dragObj.position.copy(ip.add(dragOffset));
+        dragObj.position.y = Math.max(0.25, dragObj.position.y);
+      }
+      return;
+    }
+
+    if (ptrs.size === 2) {
+      const a = Array.from(ptrs.values());
+      const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+      if (lastPinch !== null) gRad = Math.max(4.5, Math.min(26, gRad - (d - lastPinch) * 0.035));
+      lastPinch = d; return;
+    }
+
+    if (orbitActive) {
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      downMoved += Math.abs(dx) + Math.abs(dy);
+      lastX = e.clientX; lastY = e.clientY;
+      gTheta -= dx * 0.0065;
+      gPhi = Math.max(0.28, Math.min(1.48, gPhi - dy * 0.0065));
+    }
+  });
+
+  function endPtr(e) {
+    ptrs.delete(e.pointerId);
+    if (ptrs.size < 2) lastPinch = null;
+    if (stirring) { stirring = false; return; }
+    if (dragObj) {
+      const st = STEPS[S.step];
+      const tgt = targetWorldFor(st.dropTarget);
+      if (tgt) {
+        const spObj = getScreenPos(dragObj.position);
+        const spTgt = getScreenPos(tgt);
+        const dist = Math.hypot(spObj.x - spTgt.x, spObj.y - spTgt.y);
+        if (dist < 130) {
+          startStepAnimation(st.key);
+        } else {
+          // Snap back gently
+          dragObj.position.copy(HOMES[dragId]);
+          toast("请拖到发光圆环附近松手", "bad");
+        }
+      }
+      dragObj = null; dragId = null; return;
+    }
+    orbitActive = false;
+  }
+  renderer.domElement.addEventListener("pointerup", endPtr);
+  renderer.domElement.addEventListener("pointercancel", endPtr);
+  renderer.domElement.addEventListener("wheel", (e) => {
+    e.preventDefault(); gRad = Math.max(4.5, Math.min(26, gRad + e.deltaY * 0.01));
+  }, { passive: false });
+
+  // ==================== ANIMATED REALISTIC POUR / ACTION SEQUENCES ====================
+  function startStepAnimation(key) {
+    if (S.anim) return;
+    if (key === "pour_water") {
+      S.anim = { type: "pour_water", t: 0, dur: 2.2 };
+      AudioFX.drop();
+    } else if (key === "decant") {
+      S.anim = { type: "decant", t: 0, dur: 2.0 };
+      AudioFX.drop();
+    } else if (key === "purge_water") {
+      S.anim = { type: "purge_water", t: 0, dur: 1.9 };
+      AudioFX.drop();
+    } else if (key === "pack_gel") {
+      S.anim = { type: "pack_gel", t: 0, dur: 2.8 };
+      AudioFX.drop();
+    } else if (key === "load_sample") {
+      S.anim = { type: "load_sample", t: 0, dur: 2.2 };
+      AudioFX.drop();
+    }
+  }
+
+  // ==================== SYNC 3D VISUALS ====================
+  function updateBedTex() {
+    const w = 256, h = 512;
+    bedCtx.fillStyle = "#f0f3f7"; bedCtx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 650; i++) {
+      bedCtx.fillStyle = "rgba(165,180,198,0.22)";
+      bedCtx.fillRect((i * 73) % w, (i * 137) % h, 3, 2);
+    }
+    if (S.step >= 10) {
+      const tv = S.elutionProg * 30;
+      const drawB = (ny, rgb, sig) => {
+        if (ny < -0.1 || ny > 1.15) return;
+        const cy = ny * h;
+        const g = bedCtx.createLinearGradient(0, cy - sig * 2.2, 0, cy + sig * 2.2);
+        g.addColorStop(0, rgbCss(rgb, 0)); g.addColorStop(0.5, rgbCss(rgb, 0.92)); g.addColorStop(1, rgbCss(rgb, 0));
+        bedCtx.fillStyle = g;
+        bedCtx.fillRect(0, cy - sig * 2.2, w, sig * 4.4);
+      };
+      drawB(tv / 23.5, [245, 158, 11], 18 * S.broad);
+      drawB(tv / 15.0, [214, 40, 40], 20 * S.broad);
+      drawB(tv / 7.5, [30, 94, 255], 19 * S.broad);
+    }
+    if (S.defect === "dry_crack") {
+      bedCtx.strokeStyle = "#334155"; bedCtx.lineWidth = 4;
+      for (let i = 0; i < 6; i++) {
+        bedCtx.beginPath(); bedCtx.moveTo(i * 44, 14); bedCtx.lineTo(i * 44 + 26, 75); bedCtx.lineTo(i * 44 + 10, 128); bedCtx.stroke();
+      }
+    }
+    bedTex.needsUpdate = true;
+  }
+
+  function sync3D() {
+    // Water beaker liquid
+    waterBeaker.liquid.visible = S.waterInGel < 0.99;
+    waterBeaker.liquid.scale.y = Math.max(0.02, (1 - S.waterInGel) * 1.45);
+    // Gel beaker dry powder + water
+    const gs = 0.25 + S.waterInGel * 0.62;
+    gelBeaker.liquid.visible = true;
+    gelBeaker.liquid.scale.y = gs;
+    gelBeaker.liquid.material.color.setHex(S.defect === "broken_beads" ? 0xa3b3c2 : 0xefeee6);
+    gbWater.visible = S.waterInGel > 0.05 && !S.decanted;
+    gbWater.scale.y = Math.max(0.05, S.waterInGel * 1.38);
+    rodPivot.visible = S.step === 1;
+    magBar.visible = S.defect === "broken_beads";
+
+    // Screw Caps
+    bottomCap.position.y = -0.1 - (1 - S.botCap) * 0.65;
+    bottomCap.rotation.y = S.botCap * Math.PI * 3.5;
+    if (S.topCap >= 0.99) {
+      topCap.position.set(0, COL_H + 0.08, 0); topCap.rotation.y = Math.PI * 3.5;
+    } else {
+      topCap.position.set(0.92, COL_H + 0.42, 0); topCap.rotation.y = 0;
+    }
+
+    targetLine.visible = S.step === 5;
+    bubbleGrp.visible = S.defect === "air_bubble";
+
+    // Gel bed
+    const bh = S.bedH * (COL_H - 0.56);
+    gelBedMesh.visible = bh > 0.03;
+    if (gelBedMesh.visible) { gelBedMesh.scale.y = bh; gelBedMesh.position.y = 0.08 + bh / 2; updateBedTex(); }
+    document.getElementById("st-bed").textContent = `${(S.bedH * 20).toFixed(1)} cm`;
+
+    // Water in column
+    let wh = 0, wBase = 0.08 + bh;
+    if (S.purged && S.bedH < 0.05) { wBase = 0.08; wh = 0.85; }
+    else if (S.bedH > 0.05) wh = Math.max(0, S.waterAbove * 0.68);
+    colWaterMesh.visible = wh > 0.02;
+    if (colWaterMesh.visible) { colWaterMesh.scale.y = wh; colWaterMesh.position.y = wBase + wh / 2; }
+
+    sampleLayer.visible = S.sampleOnTop > 0.04;
+    if (sampleLayer.visible) { sampleLayer.scale.y = S.sampleOnTop; sampleLayer.position.y = 0.08 + bh + 0.08 * S.sampleOnTop; }
+
+    // Tubing
+    tubWaste.visible = !S.tubingToColl;
+    tubColl.visible = S.tubingToColl;
+    tubRes.visible = S.step >= 10;
+
+    // Tubes
+    for (let i = 0; i < NUM_TUBES; i++) {
+      const t = S.tubes[i], tl = tubeLiqs[i];
+      if (t.fill > 0.01) {
+        tl.visible = true; tl.scale.y = Math.max(0.02, t.fill * 0.96);
+        tl.position.y = 0.06 + tl.scale.y / 2;
+        const rgb = compRGB(t.b, t.r, t.y);
+        tl.material.color.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255);
+      } else tl.visible = false;
+    }
+
+    const curT = Math.min(NUM_TUBES - 1, Math.floor(S.elutionProg * NUM_TUBES));
+    if (S.tubingToColl) {
+      const tp = tubePos[curT];
+      armPivot.rotation.y = Math.atan2(-tp.z, tp.x);
+      nozzle.position.x = tp.r; droplet.position.x = tp.r;
+      document.getElementById("st-tube").textContent = `${curT + 1} / 30`;
+    } else document.getElementById("st-tube").textContent = "—";
+
+    if (S.selTube >= 0) {
+      const tp = tubePos[S.selTube]; selRing.position.set(tp.x, 1.78, tp.z); selRing.visible = true;
+    } else selRing.visible = false;
+
+    // Beacon target ring
+    const st = STEPS[S.step];
+    if (st.dropTarget && !S.anim) {
+      const tw = targetWorldFor(st.dropTarget);
+      if (tw) { beacon.position.copy(tw); beacon.visible = true; }
+    } else beacon.visible = false;
+
+    document.getElementById("st-rate").textContent = S.flowRate.toFixed(2);
+    updateLCD(S.flowRate, S.elutionRunning);
+  }
+
+  // ==================== UI ====================
+  function updateProgUI(val, rightText, zone) {
+    const pw = document.getElementById("prog-wrap");
+    pw.classList.add("show");
+    document.getElementById("prog-fill").style.width = `${Math.max(0, Math.min(100, val * 100))}%`;
+    document.getElementById("prog-left").textContent = `${Math.round(val * 100)}%`;
+    document.getElementById("prog-right").textContent = rightText || "";
+    const z = document.getElementById("prog-zone");
+    if (zone) { z.style.display = "block"; z.style.left = zone[0] + "%"; z.style.width = zone[1] + "%"; }
+    else z.style.display = "none";
+  }
+
+  function renderUI() {
+    const st = STEPS[S.step];
+    document.getElementById("step-no").textContent = `STEP ${S.step + 1} / ${STEPS.length}`;
+    document.getElementById("step-title").textContent = st.title;
+    document.getElementById("step-desc").innerHTML = st.desc;
+    document.getElementById("step-tip").textContent = "💡 " + st.tip;
+    document.getElementById("step-hint").textContent = st.hint;
+    document.getElementById("btn-prev").disabled = S.step === 0;
+    document.getElementById("btn-next").disabled = S.step === STEPS.length - 1;
+    document.getElementById("err-badge").textContent = `纠错 ${S.errors} 次`;
+
+    Array.from(listEl.children).forEach((el, i) => {
+      el.className = "sitem" + (i < S.step ? " done" : i === S.step ? " cur" : "");
+    });
+    const cur = listEl.children[S.step];
+    if (cur) cur.scrollIntoView({ block: "nearest", behavior: "smooth" });
+
+    const pw = document.getElementById("prog-wrap");
+    pw.classList.remove("show");
+    const ex = document.getElementById("extra-controls"); ex.innerHTML = "";
+    document.getElementById("curve-card").classList.toggle("show", S.step >= 10);
+
+    const addBtn = (text, cls, fn) => {
+      const b = document.createElement("button"); b.className = "btn " + (cls || ""); b.textContent = text;
+      b.addEventListener("click", fn); ex.appendChild(b); return b;
+    };
+
+    if (S.step === 1) {
+      updateProgUI(S.stirProg, "需搅拌至 100%");
+      addBtn("用玻璃棒轻搅演示", "ok", () => {
+        S.anim = { type: "auto_stir", t: 0, dur: 1.8 };
+      });
+      addBtn("⚠ 改用磁力搅拌器", "danger", () => triggerError(
+        "凝胶微球被磁力搅拌器击碎！",
+        "高速剪切力会打碎 Sephadex G-50 葡聚糖微球，产生大量细颗粒堵塞筛板。",
+        "用玻璃棒轻柔搅拌即可。",
+        "broken_beads"
+      ));
+    } else if (S.step === 3) {
+      addBtn("拧紧下端蓝色旋盖", "on", () => {
+        if (!S.anim) { S.anim = { type: "tighten_bot_cap", t: 0, dur: 1.0 }; AudioFX.click(); }
+      });
+    } else if (S.step === 4) {
+      addBtn("⚠ 跳过排气泡直接装胶", "danger", () => triggerError(
+        "柱底截留气泡！",
+        "未提前加蒸馏水赶出筛板下空气，装柱后会产生气泡断层和沟流。",
+        "先把洗瓶拖到柱顶加水排尽气泡。",
+        "air_bubble"
+      ));
+    } else if (S.step === 6) {
+      addBtn("拧紧上旋盖并 0.3 mL/min 压实", "on", () => {
+        S.topCap = 1; AudioFX.ok(); toast("柱床压实稳定"); goToStep(7, true);
+      });
+    } else if (S.step === 7) {
+      updateProgUI(S.waterAbove, "绿区内点停止", [10, 22]);
+      const btn = addBtn(S.outletDropping ? "⏹ 恰好齐平！停止放液" : "▼ 开始放液至胶面", S.outletDropping ? "danger" : "on", () => {
+        if (!S.outletDropping) {
+          if (S.waterAbove < 0.35) S.waterAbove = 0.8;
+          errSnap = JSON.parse(JSON.stringify(S));
+          S.outletDropping = true; renderUI();
+        } else {
+          S.outletDropping = false;
+          if (S.waterAbove <= 0.34 && S.waterAbove >= 0.08) {
+            AudioFX.ok(); toast("精准齐平！"); goToStep(8, true);
+          } else {
+            toast("液面还偏高，请继续放至绿色齐平区", "bad"); renderUI();
+          }
+        }
+      });
+      void btn;
+    } else if (S.step === 9) {
+      addBtn(S.tubingToColl ? "✓ 已移至第 1 管" : "↪ 将出口移至第 1 管", S.tubingToColl ? "ok" : "on", () => {
+        S.tubingToColl = true; AudioFX.click(); sync3D(); renderUI();
+      });
+      addBtn("渗入样品并补水封柱", "on", () => {
+        if (!S.tubingToColl) {
+          triggerError("样品流入废液缸！", "忘记将出口管路拨到第 1 号收集管。", "先移管路再渗入样品。", "dry_crack");
+          return;
+        }
+        S.sampleOnTop = 0; S.topCap = 1; AudioFX.ok(); goToStep(10, true);
+      });
+    } else if (S.step === 10) {
+      addBtn("0.3 标准", S.flowRate === 0.3 ? "on" : "", () => { S.flowRate = 0.3; S.broad = 1.0; renderUI(); });
+      addBtn("0.6 偏快", S.flowRate === 0.6 ? "on" : "", () => { S.flowRate = 0.6; S.broad = 1.25; renderUI(); });
+      addBtn("1.5 过快", "danger", () => triggerError("洗脱流速过快！", "1.5 mL/min 会压实凝胶且扩散不充分，导致峰严重展宽重叠。", "保持 0.3 mL/min 标准流速。", "disturbed_bed"));
+      addBtn(S.elutionRunning ? "⏸ 暂停" : "▶ 继续", "ok", () => { S.elutionRunning = !S.elutionRunning; renderUI(); });
+      addBtn(`倍速 ${S.speed}×`, "", () => { const sp = [1, 3, 6]; S.speed = sp[(sp.indexOf(S.speed) + 1) % sp.length]; renderUI(); });
+    } else if (S.step === 11) {
+      addBtn("↻ 再玩一次", "ok", () => { S.errors = 0; goToStep(0); });
+    }
+    if (S.step >= 10) renderCurve();
+  }
+
+  // Topbar bindings
+  document.getElementById("btn-prev").addEventListener("click", () => goToStep(S.step - 1));
+  document.getElementById("btn-next").addEventListener("click", () => goToStep(S.step + 1));
+  document.getElementById("btn-reset").addEventListener("click", () => { S.errors = 0; goToStep(0); toast("已重置实验"); });
+  document.getElementById("btn-mute").addEventListener("click", (e) => {
+    AudioFX.muted = !AudioFX.muted; e.currentTarget.textContent = AudioFX.muted ? "🔇" : "🔊";
+  });
+  document.querySelectorAll("[data-cam]").forEach((b) => b.addEventListener("click", () => { setCam(b.dataset.cam); AudioFX.click(); }));
+  window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  let toastTimer = null;
+  function toast(msg, cls) {
+    const t = document.getElementById("toast"); t.textContent = msg; t.className = "show " + (cls || "");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ""; }, 2000);
+  }
+
+  // ==================== MAIN ANIMATION LOOP ====================
+  let lastT = performance.now(), dropPhase = 0, lastTube = -1;
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+    updateCam();
+
+    // Beacon pulse
+    if (beacon.visible) {
+      const k = (Math.sin(now * 0.005) + 1) * 0.5;
+      bRing.scale.setScalar(1 + k * 0.16);
+      bArrow.position.y = 1.05 + k * 0.25;
+      bArrow.rotation.y += dt * 1.8;
+    }
+
+    if (S.defect === "broken_beads") magBar.rotation.y += dt * 20;
+
+    // Animated realistic drag-pour sequences
+    if (S.anim) {
+      S.anim.t += dt;
+      const p = Math.min(1, S.anim.t / S.anim.dur);
+      if (S.anim.type === "pour_water") {
+        // Snap waterBeaker above gelBeaker, tilt, pour water stream!
+        const dst = HOMES.gelBeaker.clone().add(new THREE.Vector3(-1.35, 2.35, 0));
+        waterBeaker.group.position.lerp(dst, 0.22);
+        waterBeaker.group.rotation.z = -Math.sin(p * Math.PI) * 1.18;
+        S.waterInGel = p;
+        showStream(new THREE.Vector3(-5.0, 2.65, 0.95), new THREE.Vector3(-4.5, 0.65 + p * 0.9, 0.95), 0x8ed2ff);
+        if (p >= 1) { pourStream.visible = false; S.anim = null; AudioFX.ok(); toast("已加入 500 mL 蒸馏水", "ok"); goToStep(1, true); }
+      } else if (S.anim.type === "auto_stir") {
+        rodPivot.rotation.y += dt * 6.5;
+        S.stirProg = p;
+        updateProgUI(p, `正在轻柔搅拌 ${Math.round(p * 100)}%`);
+        if (p >= 1) { S.anim = null; AudioFX.ok(); toast("溶胀均匀完成！", "ok"); goToStep(2, true); }
+      } else if (S.anim.type === "tighten_bot_cap") {
+        S.botCap = p;
+        bottomCap.rotation.y += dt * 11.0;
+        updateProgUI(p, `正在拧紧下端旋盖 ${Math.round(p * 100)}%`);
+        if (p >= 1) { S.botCap = 1; S.anim = null; AudioFX.ok(); toast("下端旋盖与 O 型圈已密封", "ok"); goToStep(4, true); }
+      } else if (S.anim.type === "decant") {
+        const dst = HOMES.wasteBeaker.clone().add(new THREE.Vector3(-1.3, 1.9, 0));
+        gelBeaker.group.position.lerp(dst, 0.2);
+        gelBeaker.group.rotation.z = -Math.sin(p * Math.PI) * 0.95;
+        showStream(new THREE.Vector3(-0.08, 2.25, 2.15), new THREE.Vector3(0.45, 0.6, 2.15), 0xd8e5ef);
+        if (p >= 1) { pourStream.visible = false; S.decanted = true; S.anim = null; AudioFX.ok(); toast("已倾去上层细颗粒", "ok"); goToStep(3, true); }
+      } else if (S.anim.type === "purge_water") {
+        washBottle.position.lerp(COL_TOP_WORLD.clone().add(new THREE.Vector3(-0.9, 0.6, 0)), 0.22);
+        washBottle.rotation.z = -0.55;
+        showStream(new THREE.Vector3(-1.7, 6.9, 0.02), new THREE.Vector3(-1.27, 2.4, 0.02), 0x8ed2ff);
+        if (p >= 1) { pourStream.visible = false; S.purged = true; S.anim = null; AudioFX.ok(); toast("底端气泡已排尽！", "ok"); goToStep(5, true); }
+      } else if (S.anim.type === "pack_gel") {
+        gelBeaker.group.position.lerp(COL_TOP_WORLD.clone().add(new THREE.Vector3(-1.35, 0.9, 0)), 0.2);
+        gelBeaker.group.rotation.z = -Math.sin(p * Math.PI) * 1.05;
+        S.bedH = p;
+        showStream(new THREE.Vector3(-1.75, 7.0, 0.02), new THREE.Vector3(-1.27, 1.9 + p * 4.0, 0.02), 0xefeee6);
+        if (p >= 1) { pourStream.visible = false; S.anim = null; AudioFX.ok(); toast("柱床装填至 2 cm 标线！", "ok"); goToStep(6, true); }
+      } else if (S.anim.type === "load_sample") {
+        dropper.position.lerp(COL_TOP_WORLD.clone().add(new THREE.Vector3(-0.08, 0.55, 0)), 0.22);
+        dropper.rotation.y += dt * 5.0;
+        S.sampleOnTop = p;
+        showStream(new THREE.Vector3(-1.27, 6.75, 0.02), new THREE.Vector3(-1.27, 5.85, 0.02), 0x5c3691);
+        if (p >= 1) { pourStream.visible = false; S.anim = null; AudioFX.ok(); toast("混合样品已沿壁均匀铺展！", "ok"); goToStep(9, true); }
+      }
+      sync3D();
+    }
+
+    // Step 8 live meniscus drop
+    if (S.step === 7 && S.outletDropping) {
+      S.waterAbove -= dt * 0.22;
+      updateProgUI(S.waterAbove, `液面余量 ${Math.max(0, Math.round(S.waterAbove * 100))}%`, [10, 22]);
+      if (S.waterAbove <= 0.01) {
+        const prevSnap = errSnap;
+        S.waterAbove = 0; S.outletDropping = false;
+        triggerError("柱床跑干开裂！", "液面降到凝胶表面以下导致干裂进气。", "液面进入绿色齐平区时及时点击停止。", "dry_crack");
+        if (prevSnap) errSnap = prevSnap;
+      }
+      sync3D();
+    }
+
+    // Active elution & fraction collection
+    if (S.step === 10 && S.elutionRunning) {
+      const rf = S.flowRate / 0.3;
+      S.elutionProg += dt * 0.026 * S.speed * rf;
+      if (S.elutionProg >= 1) {
+        S.elutionProg = 1; S.elutionRunning = false;
+        AudioFX.ok(); toast("30 管馏分收集完毕！", "ok");
+        goToStep(11, true);
+      }
+      const vol = S.elutionProg * 30;
+      for (let i = 0; i < NUM_TUBES; i++) {
+        const f = Math.max(0, Math.min(1, vol - i));
+        S.tubes[i].fill = f;
+        if (f > 0) { const c = compAt(i + 0.85, S.broad); S.tubes[i].b = c.b; S.tubes[i].r = c.r; S.tubes[i].y = c.y; }
+      }
+      rotorGrp.rotation.z -= dt * 4.5 * rf;
+      dropPhase = (dropPhase + dt * 2.0 * Math.min(2.2, S.speed * 0.6)) % 1;
+      droplet.visible = true; droplet.position.y = -0.44 - dropPhase * 0.62;
+      const dc = compAt(vol, S.broad); const rgb = compRGB(dc.b, dc.r, dc.y);
+      droplet.material.color.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255);
+      const ct = Math.min(29, Math.floor(vol));
+      if (ct !== lastTube) { AudioFX.drop(); lastTube = ct; }
+      sync3D(); renderCurve();
+    } else {
+      droplet.visible = false;
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  // Init
+  goToStep(0, true);
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
